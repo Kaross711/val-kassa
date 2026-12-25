@@ -16,7 +16,7 @@ export const SESSIE_COOKIE = "sessie";
 export const SESSIE_GELDIGHEID_SECONDEN = 60 * 60 * 24 * 30;
 
 /** Pagina's en routes die alleen de beheerder mag zien. */
-const ALLEEN_BEHEERDER = ["/inkoop", "/verkoop", "/kosten", "/api/ocr"];
+const ALLEEN_BEHEERDER = ["/inkoop", "/verkoop", "/kosten", "/overzicht", "/api/ocr"];
 
 /** Routes die zonder inloggen bereikbaar moeten blijven. */
 const OPENBAAR = ["/login", "/api/login", "/api/logout"];

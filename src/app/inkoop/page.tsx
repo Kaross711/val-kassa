@@ -116,6 +116,10 @@ export default function InkoopPage() {
     // Datum van de uitgeklapte pakbon, om die achteraf te kunnen corrigeren
     const [editDate, setEditDate] = useState<string>("");
     const [savingDate, setSavingDate] = useState(false);
+    const [editSupplier, setEditSupplier] = useState<string>("");
+    const [savingSupplier, setSavingSupplier] = useState(false);
+    // Vaste leveranciers, zodat dezelfde naam niet steeds anders getypt wordt
+    const [vasteLeveranciers, setVasteLeveranciers] = useState<string[]>([]);
     const [loadingOrderItems, setLoadingOrderItems] = useState<Record<string, boolean>>({});
 
     // Filter op periode voor het inkoop-overzicht
@@ -135,6 +139,7 @@ export default function InkoopPage() {
     // ---------- Effects ----------
     useEffect(() => {
         loadProducts();
+        loadLeveranciers();
     }, []);
 
     // Herlaad het overzicht zodra de periode-filter verandert
@@ -201,6 +206,13 @@ export default function InkoopPage() {
         }
     }
 
+    async function loadLeveranciers() {
+        const { data, error } = await supabase.rpc("leveranciers_lijst");
+        // Alleen een invulhulp: zonder de knoppen kun je de naam nog gewoon typen.
+        if (error) console.error("Fout bij laden leveranciers:", error);
+        else setVasteLeveranciers((data ?? []).map((l: { leverancier: string }) => l.leverancier));
+    }
+
     async function loadOrders() {
         setLoadingOrders(true);
         const { startDate, endDate } = getDateRange();
@@ -261,6 +273,7 @@ export default function InkoopPage() {
             setExpandedOrderId(orderId);
             const order = orders.find((o) => o.id === orderId);
             setEditDate(order ? formatDateForInput(new Date(order.created_at)) : "");
+            setEditSupplier(order?.supplier ?? "");
             loadOrderItems(orderId);
         }
     }
@@ -292,6 +305,24 @@ export default function InkoopPage() {
             setError(err instanceof Error ? err.message : "Onbekende fout");
         }
         setSavingDate(false);
+    }
+
+    async function updateOrderSupplier(orderId: string) {
+        setSavingSupplier(true);
+        setError(null);
+        try {
+            await updateRowById(
+                "purchase_orders",
+                orderId,
+                { supplier: editSupplier.trim() || null },
+                "De leverancier"
+            );
+            setNotification("Leverancier aangepast");
+            await loadOrders();
+        } catch (err: unknown) {
+            setError(err instanceof Error ? err.message : "Onbekende fout");
+        }
+        setSavingSupplier(false);
     }
 
     async function deleteOrder(orderId: string) {
@@ -605,7 +636,7 @@ export default function InkoopPage() {
             const { data: orderData, error: orderError } = await supabase
                 .from("purchase_orders")
                 .insert({
-                    supplier: supplier || null,
+                    supplier: supplier.trim() || null,
                     total_amount: totalAmount,
                     note: purchaseNote.trim() || null,
                     created_at: timestampVoorDatum(purchaseDate),
@@ -907,7 +938,26 @@ export default function InkoopPage() {
 
                             <div>
                                 <label className="block text-sm font-medium text-slate-700 mb-1">Leverancier (optioneel)</label>
-                                <input type="text" value={supplier} onChange={(e) => setSupplier(e.target.value)} placeholder="bijv. Fresh Food Centraal" className="w-full border border-gray-300 rounded px-3 py-2 bg-white text-slate-900 placeholder:text-slate-400" />
+                                <input type="text" value={supplier} onChange={(e) => setSupplier(e.target.value)} placeholder="Kies hieronder of typ een naam" className="w-full min-h-[44px] border border-gray-300 rounded-lg px-3 py-2.5 bg-white text-slate-900 placeholder:text-slate-400" />
+                                {vasteLeveranciers.length > 0 && (
+                                    <div className="mt-2 flex flex-wrap gap-2">
+                                        {vasteLeveranciers.map((naam) => (
+                                            <button
+                                                key={naam}
+                                                type="button"
+                                                onClick={() => setSupplier(naam)}
+                                                aria-pressed={supplier === naam}
+                                                className={`px-3 min-h-[44px] rounded-lg border text-sm font-medium transition ${
+                                                    supplier === naam
+                                                        ? "bg-green-500 border-green-500 text-white"
+                                                        : "bg-white border-gray-300 text-slate-700 hover:bg-gray-50"
+                                                }`}
+                                            >
+                                                {naam}
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
                             </div>
 
                             <div>
@@ -1089,6 +1139,12 @@ export default function InkoopPage() {
                         </div>
                     )}
 
+                    <datalist id="vaste-leveranciers">
+                        {vasteLeveranciers.map((naam) => (
+                            <option key={naam} value={naam} />
+                        ))}
+                    </datalist>
+
                     {loadingOrders ? (
                         <p className="text-slate-500 text-sm text-center py-8">Laden…</p>
                     ) : orders.length === 0 ? (
@@ -1189,6 +1245,29 @@ export default function InkoopPage() {
                                                                 className="px-3 py-2 min-h-[44px] rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition text-sm font-medium"
                                                             >
                                                                 {savingDate ? "Opslaan…" : "Datum opslaan"}
+                                                            </button>
+                                                        </div>
+                                                    </div>
+
+                                                    <div>
+                                                        <label className="block text-xs font-medium text-slate-600 mb-1">
+                                                            Leverancier
+                                                        </label>
+                                                        <div className="flex items-center gap-2">
+                                                            <input
+                                                                type="text"
+                                                                list="vaste-leveranciers"
+                                                                value={editSupplier}
+                                                                onChange={(e) => setEditSupplier(e.target.value)}
+                                                                placeholder="Niet ingevuld"
+                                                                className="min-h-[44px] w-40 border border-gray-300 rounded-lg px-3 py-2 bg-white text-slate-900 text-sm placeholder:text-slate-400"
+                                                            />
+                                                            <button
+                                                                onClick={() => updateOrderSupplier(order.id)}
+                                                                disabled={savingSupplier || editSupplier.trim() === (order.supplier ?? "").trim()}
+                                                                className="px-3 py-2 min-h-[44px] rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition text-sm font-medium"
+                                                            >
+                                                                {savingSupplier ? "Opslaan…" : "Opslaan"}
                                                             </button>
                                                         </div>
                                                     </div>

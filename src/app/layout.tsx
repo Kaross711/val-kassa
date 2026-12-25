@@ -34,6 +34,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                                 <NavLink href="/inkoop">Inkoop</NavLink>
                                 <NavLink href="/verkoop">Verkoop</NavLink>
                                 <NavLink href="/kosten">Kosten</NavLink>
+                                <NavLink href="/overzicht">Overzicht</NavLink>
                             </>
                         )}
                         <form action="/api/logout" method="post" className="shrink-0">

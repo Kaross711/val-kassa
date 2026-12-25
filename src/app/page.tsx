@@ -22,6 +22,7 @@ export default function Home() {
             <li>• Voeg producten toe aan je bon in <a className="underline font-medium text-green-600" href="/kassa">Kassa</a></li>
             <li>• Scan pakbonnen en beheer inkopen in <a className="underline font-medium text-orange-600" href="/inkoop">Inkoop</a></li>
             <li>• Bekijk omzet in <a className="underline font-medium text-red-600" href="/verkoop">Verkoop</a></li>
+            <li>• Zie wat je verkocht, pin en contant, en inkoop per leverancier in <a className="underline font-medium text-blue-600" href="/overzicht">Overzicht</a></li>
           </ul>
         </div>
       </div>

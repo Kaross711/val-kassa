@@ -577,6 +577,8 @@ export default function KassaScherm({ alleenWinkel }: { alleenWinkel: boolean })
                     _note: note || null,
                     _paid_at: new Date().toISOString(),
                     _sale_type: saleType,
+                    _betaalwijze: paymentMethod,
+                    _korting: subtotal - total,
                 });
 
             if (rpcError) {
