@@ -287,14 +287,20 @@ function Betaalwijze({ rijen, perDag }: { rijen: BetaalRij[]; perDag: boolean })
     const bedrag = (lijst: BetaalRij[]) => som(lijst, (r) => r.bedrag);
 
     const onbekend = van(rijen, null);
+    // Zonder deze controle staat er € 0,00 pin en contant, alsof er niets is betaald.
+    const nietsBekend = onbekend.length === rijen.length;
+    const tegel = (wijze: "PIN" | "CONTANT") =>
+        nietsBekend
+            ? { bedrag: "–", sub: "nog niet bijgehouden" }
+            : { bedrag: euro(bedrag(van(rijen, wijze))), sub: bonnen(van(rijen, wijze)) };
     const buitenWinkel = rijen.filter((r) => r.verkooptype !== "WINKEL" && r.betaalwijze !== null);
     const dagen = [...new Set(rijen.map((r) => r.dag))].sort().reverse();
 
     return (
         <div className="space-y-3">
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                <Tegel label="Pin" bedrag={euro(bedrag(van(rijen, "PIN")))} sub={bonnen(van(rijen, "PIN"))} kleur="text-blue-600" />
-                <Tegel label="Contant" bedrag={euro(bedrag(van(rijen, "CONTANT")))} sub={bonnen(van(rijen, "CONTANT"))} kleur="text-green-600" />
+                <Tegel label="💳 Pin" {...tegel("PIN")} kleur="text-blue-600" />
+                <Tegel label="💵 Contant" {...tegel("CONTANT")} kleur="text-green-600" />
                 <div className="col-span-2 sm:col-span-1">
                     <Tegel label="Totaal" bedrag={euro(bedrag(rijen))} sub={bonnen(rijen)} />
                 </div>
@@ -309,8 +315,8 @@ function Betaalwijze({ rijen, perDag }: { rijen: BetaalRij[]; perDag: boolean })
 
             {onbekend.length > 0 && (
                 <p className="rounded-xl border border-orange-300 bg-orange-50 p-3 text-sm text-slate-700">
-                    Van {bonnen(onbekend)} ({euro(bedrag(onbekend))}) is niet vastgelegd of het pin of contant was. Dat
-                    zijn bonnen van voordat de kassa dit bijhield.
+                    Van {bonnen(onbekend)} ({euro(bedrag(onbekend))}) is niet vastgelegd of het pin of contant was. De
+                    kassa bewaart dit pas sinds 25 december 2026; bij elke nieuwe verkoop komt het hier vanzelf te staan.
                 </p>
             )}
 

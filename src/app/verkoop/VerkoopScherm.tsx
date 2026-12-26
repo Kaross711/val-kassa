@@ -22,6 +22,7 @@ type Receipt = {
     total_gross: number;
     note: string | null;
     sale_type: SaleType;
+    betaalwijze: "PIN" | "CONTANT" | null;
     items?: ReceiptItem[];
 };
 
@@ -312,7 +313,7 @@ export default function VerkoopScherm({ alleenWinkel }: { alleenWinkel: boolean 
             const receiptsData = await haalAllePaginas<Receipt>((van, tot) => {
                 let receiptsQuery = supabase
                     .from("receipts")
-                    .select("id, created_at, total_gross, note, sale_type");
+                    .select("id, created_at, total_gross, note, sale_type, betaalwijze");
 
                 if (alleenWinkel) {
                     receiptsQuery = receiptsQuery.eq("sale_type", "WINKEL");
@@ -670,6 +671,10 @@ export default function VerkoopScherm({ alleenWinkel }: { alleenWinkel: boolean 
         const filteredReceipts = getFilteredReceipts(receipts);
         const sectionTotal = filteredReceipts.reduce((sum, receipt) => sum + Number(receipt.total_gross), 0);
         const aantalZichtbaar = zichtbaar[saleType] ?? LIJST_STAP;
+        const totaalVan = (wijze: Receipt["betaalwijze"]) =>
+            filteredReceipts.filter(r => r.betaalwijze === wijze).reduce((sum, r) => sum + Number(r.total_gross), 0);
+        const heeftBetaalwijze = filteredReceipts.some(r => r.betaalwijze);
+        const heeftOnbekend = filteredReceipts.some(r => !r.betaalwijze);
 
         return (
             <div className="bg-white/90 backdrop-blur-sm rounded-xl border border-gray-200 shadow-sm overflow-hidden">
@@ -693,6 +698,15 @@ export default function VerkoopScherm({ alleenWinkel }: { alleenWinkel: boolean 
                             </div>
                         </div>
                     </div>
+                    {heeftBetaalwijze && (
+                        <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm sm:text-base font-semibold text-slate-900 tabular-nums">
+                            <span>💳 Pin € {totaalVan("PIN").toFixed(2)}</span>
+                            <span>💵 Contant € {totaalVan("CONTANT").toFixed(2)}</span>
+                            {heeftOnbekend && (
+                                <span className="font-normal text-slate-600">Onbekend € {totaalVan(null).toFixed(2)}</span>
+                            )}
+                        </div>
+                    )}
                 </div>
 
                 {!isCollapsed && (
@@ -722,6 +736,17 @@ export default function VerkoopScherm({ alleenWinkel }: { alleenWinkel: boolean 
                                                         <div className="text-sm text-slate-600 mb-1">
                                                             {formatDateShort(receipt.created_at)}
                                                         </div>
+                                                        {receipt.betaalwijze && (
+                                                            <span
+                                                                className={`inline-block rounded-full px-2.5 py-0.5 text-sm font-semibold ${
+                                                                    receipt.betaalwijze === "PIN"
+                                                                        ? "bg-blue-100 text-blue-800"
+                                                                        : "bg-green-100 text-green-800"
+                                                                }`}
+                                                            >
+                                                                {receipt.betaalwijze === "PIN" ? "💳 Pin" : "💵 Contant"}
+                                                            </span>
+                                                        )}
                                                         {receipt.note && (
                                                             <div className="text-sm text-slate-700 italic">
                                                                 {receipt.note}
