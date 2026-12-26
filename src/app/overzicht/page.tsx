@@ -18,6 +18,7 @@ type BetaalRij = {
     bedrag: number;
     korting: number;
     bonnen: number;
+    uit_rapport: boolean;
 };
 type InkoopRij = { id: string; dag: string; leverancier: string | null; bedrag: number; omschrijving: string | null };
 
@@ -295,6 +296,8 @@ function Betaalwijze({ rijen, perDag }: { rijen: BetaalRij[]; perDag: boolean })
             : { bedrag: euro(bedrag(van(rijen, wijze))), sub: bonnen(van(rijen, wijze)) };
     const buitenWinkel = rijen.filter((r) => r.verkooptype !== "WINKEL" && r.betaalwijze !== null);
     const dagen = [...new Set(rijen.map((r) => r.dag))].sort().reverse();
+    const uitRapport = rijen.some((r) => r.uit_rapport);
+    const onderNul = rijen.some((r) => r.uit_rapport && Number(r.bedrag) < 0);
 
     return (
         <div className="space-y-3">
@@ -310,6 +313,14 @@ function Betaalwijze({ rijen, perDag }: { rijen: BetaalRij[]; perDag: boolean })
                 <p className="text-sm text-slate-600">
                     Hierin zit {euro(bedrag(van(buitenWinkel, "PIN")))} pin en {euro(bedrag(van(buitenWinkel, "CONTANT")))}{" "}
                     contant van bestellingen en bedrijfsverkopen.
+                </p>
+            )}
+
+            {uitRapport && (
+                <p className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-slate-700">
+                    Tot en met 23 december 2026 komt pin uit het rapport van het pinapparaat. Contant is wat er dan van
+                    de winkelomzet overblijft.
+                    {onderNul && " Staat contant onder nul, dan is er die dag meer gepind dan er in de kassa is aangeslagen."}
                 </p>
             )}
 

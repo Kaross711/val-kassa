@@ -673,8 +673,7 @@ export default function VerkoopScherm({ alleenWinkel }: { alleenWinkel: boolean 
         const aantalZichtbaar = zichtbaar[saleType] ?? LIJST_STAP;
         const totaalVan = (wijze: Receipt["betaalwijze"]) =>
             filteredReceipts.filter(r => r.betaalwijze === wijze).reduce((sum, r) => sum + Number(r.total_gross), 0);
-        const heeftBetaalwijze = filteredReceipts.some(r => r.betaalwijze);
-        const heeftOnbekend = filteredReceipts.some(r => !r.betaalwijze);
+        const heeft = (wijze: Receipt["betaalwijze"]) => filteredReceipts.some(r => r.betaalwijze === wijze);
 
         return (
             <div className="bg-white/90 backdrop-blur-sm rounded-xl border border-gray-200 shadow-sm overflow-hidden">
@@ -698,11 +697,11 @@ export default function VerkoopScherm({ alleenWinkel }: { alleenWinkel: boolean 
                             </div>
                         </div>
                     </div>
-                    {heeftBetaalwijze && (
+                    {(heeft("PIN") || heeft("CONTANT")) && (
                         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm sm:text-base font-semibold text-slate-900 tabular-nums">
-                            <span>💳 Pin € {totaalVan("PIN").toFixed(2)}</span>
-                            <span>💵 Contant € {totaalVan("CONTANT").toFixed(2)}</span>
-                            {heeftOnbekend && (
+                            {heeft("PIN") && <span>💳 Pin € {totaalVan("PIN").toFixed(2)}</span>}
+                            {heeft("CONTANT") && <span>💵 Contant € {totaalVan("CONTANT").toFixed(2)}</span>}
+                            {heeft(null) && (
                                 <span className="font-normal text-slate-600">Onbekend € {totaalVan(null).toFixed(2)}</span>
                             )}
                         </div>
