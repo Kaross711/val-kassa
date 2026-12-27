@@ -20,6 +20,11 @@ export function euro(n: number): string {
     return n.toLocaleString("nl-NL", { style: "currency", currency: "EUR" });
 }
 
+/** Bedrag zonder euroteken, voor tabellen waar het anders niet op een telefoon past. */
+export function getal(n: number): string {
+    return n.toLocaleString("nl-NL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
 export function som<T>(rijen: T[], waarde: (r: T) => number): number {
     return rijen.reduce((s, r) => s + Number(waarde(r)), 0);
 }

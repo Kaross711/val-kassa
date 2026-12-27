@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase, deleteRowById } from "@/lib/supabase";
+import { euro } from "../overzicht/onderdelen";
 
 type SaleType = "WINKEL" | "BESTELLING" | "BEDRIJF";
 
@@ -33,6 +34,8 @@ type PurchaseOrder = {
     supplier: string | null;
     note: string | null;
 };
+
+type BetaalTotaal = { verkooptype: SaleType; betaalwijze: Receipt["betaalwijze"]; bedrag: number };
 
 type ReceiptsByType = {
     winkel: Receipt[];
@@ -112,6 +115,7 @@ export default function VerkoopScherm({ alleenWinkel }: { alleenWinkel: boolean 
         bestelling: [],
         bedrijf: [],
     });
+    const [betaalTotalen, setBetaalTotalen] = useState<BetaalTotaal[]>([]);
     const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
     const [totals, setTotals] = useState<Totals>({
         winkel: 0,
@@ -308,6 +312,14 @@ export default function VerkoopScherm({ alleenWinkel }: { alleenWinkel: boolean 
                     totalsResult = rpcData;
                 }
             }
+
+            // Dezelfde bron als Overzicht, zodat pin en contant op beide schermen gelijk zijn
+            const { data: betaalData, error: betaalError } = await supabase.rpc("overzicht_betaalwijze", {
+                p_start: startDate!.slice(0, 10),
+                p_eind: endDate!.slice(0, 10),
+            });
+            if (betaalError) console.error("Betaalwijze RPC error:", betaalError);
+            setBetaalTotalen((betaalData ?? []) as BetaalTotaal[]);
 
             // Laad alle verkopen (receipts) van de periode, ook boven de 1000
             const receiptsData = await haalAllePaginas<Receipt>((van, tot) => {
@@ -671,9 +683,14 @@ export default function VerkoopScherm({ alleenWinkel }: { alleenWinkel: boolean 
         const filteredReceipts = getFilteredReceipts(receipts);
         const sectionTotal = filteredReceipts.reduce((sum, receipt) => sum + Number(receipt.total_gross), 0);
         const aantalZichtbaar = zichtbaar[saleType] ?? LIJST_STAP;
-        const totaalVan = (wijze: Receipt["betaalwijze"]) =>
-            filteredReceipts.filter(r => r.betaalwijze === wijze).reduce((sum, r) => sum + Number(r.total_gross), 0);
-        const heeft = (wijze: Receipt["betaalwijze"]) => filteredReceipts.some(r => r.betaalwijze === wijze);
+        const vanWijze = (wijze: "PIN" | "CONTANT") =>
+            betaalTotalen
+                .filter(b => b.verkooptype === saleType && b.betaalwijze === wijze)
+                .reduce((sum, b) => sum + Number(b.bedrag), 0);
+        const pin = vanWijze("PIN");
+        const contant = vanWijze("CONTANT");
+        const overig = Math.round((sectionTotal - pin - contant) * 100) / 100;
+        const heeftBetaalwijze = betaalTotalen.some(b => b.verkooptype === saleType && b.betaalwijze);
 
         return (
             <div className="bg-white/90 backdrop-blur-sm rounded-xl border border-gray-200 shadow-sm overflow-hidden">
@@ -681,29 +698,27 @@ export default function VerkoopScherm({ alleenWinkel }: { alleenWinkel: boolean 
                     className={`${bgColor} px-4 sm:px-6 py-4 border-b border-gray-200 cursor-pointer hover:brightness-95 active:brightness-90 transition`}
                     onClick={onToggle}
                 >
-                    <div className="flex justify-between items-center">
-                        <div className="flex items-center gap-3">
-                            <span className={`text-2xl ${color} font-bold`}>
+                    <div className="flex justify-between items-center gap-3">
+                        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+                            <span className={`text-lg sm:text-2xl ${color} font-bold`}>
                                 {isCollapsed ? "▶" : "▼"}
                             </span>
-                            <h2 className={`text-lg sm:text-xl font-bold ${color}`}>{title}</h2>
+                            <h2 className={`text-base sm:text-xl font-bold ${color}`}>{title}</h2>
                         </div>
                         <div className="text-right">
-                            <div className={`text-2xl font-bold ${color}`}>
-                                € {sectionTotal.toFixed(2)}
+                            <div className={`text-lg sm:text-2xl font-bold tabular-nums whitespace-nowrap ${color}`}>
+                                {euro(sectionTotal)}
                             </div>
                             <div className="text-sm text-slate-600">
                                 {filteredReceipts.length} transactie{filteredReceipts.length !== 1 ? "s" : ""}
                             </div>
                         </div>
                     </div>
-                    {(heeft("PIN") || heeft("CONTANT")) && (
+                    {heeftBetaalwijze && (
                         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm sm:text-base font-semibold text-slate-900 tabular-nums">
-                            {heeft("PIN") && <span>💳 Pin € {totaalVan("PIN").toFixed(2)}</span>}
-                            {heeft("CONTANT") && <span>💵 Contant € {totaalVan("CONTANT").toFixed(2)}</span>}
-                            {heeft(null) && (
-                                <span className="font-normal text-slate-600">Onbekend € {totaalVan(null).toFixed(2)}</span>
-                            )}
+                            <span>💳 Pin {euro(pin)}</span>
+                            <span>💵 Contant {euro(contant)}</span>
+                            {overig !== 0 && <span className="font-normal text-slate-600">Overig {euro(overig)}</span>}
                         </div>
                     )}
                 </div>
@@ -754,7 +769,7 @@ export default function VerkoopScherm({ alleenWinkel }: { alleenWinkel: boolean 
                                                     </div>
                                                     <div className="text-right">
                                                         <div className="text-xl font-bold text-slate-900">
-                                                            € {receipt.total_gross.toFixed(2)}
+                                                            {euro(receipt.total_gross)}
                                                         </div>
                                                         <span className="inline-block text-sm text-blue-600 mt-1 py-1">
                                                             {isExpanded ? "▼ Details" : "▶ Details"}
@@ -784,7 +799,7 @@ export default function VerkoopScherm({ alleenWinkel }: { alleenWinkel: boolean 
                                                                                     {item.product_name}
                                                                                 </div>
                                                                                 <div className="text-sm text-slate-600 mt-1">
-                                                                                    € {item.unit_price.toFixed(2)} per {item.unit}
+                                                                                    {euro(item.unit_price)} per {item.unit}
                                                                                 </div>
                                                                                 {item.quantity !== null && (
                                                                                     <div className="text-sm text-slate-600">
@@ -799,7 +814,7 @@ export default function VerkoopScherm({ alleenWinkel }: { alleenWinkel: boolean 
                                                                             </div>
                                                                             <div className="text-right">
                                                                                 <div className="font-bold text-slate-900">
-                                                                                    € {item.line_total.toFixed(2)}
+                                                                                    {euro(item.line_total)}
                                                                                 </div>
                                                                             </div>
                                                                         </div>
@@ -870,16 +885,16 @@ export default function VerkoopScherm({ alleenWinkel }: { alleenWinkel: boolean 
                     className="bg-red-50 px-4 sm:px-6 py-4 border-b border-gray-200 cursor-pointer hover:brightness-95 active:brightness-90 transition"
                     onClick={() => toggleSection('inkoop')}
                 >
-                    <div className="flex justify-between items-center">
-                        <div className="flex items-center gap-3">
-                            <span className="text-2xl text-red-700 font-bold">
+                    <div className="flex justify-between items-center gap-3">
+                        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+                            <span className="text-lg sm:text-2xl text-red-700 font-bold">
                                 {isCollapsed ? "▶" : "▼"}
                             </span>
-                            <h2 className="text-lg sm:text-xl font-bold text-red-700">Inkopen</h2>
+                            <h2 className="text-base sm:text-xl font-bold text-red-700">Inkopen</h2>
                         </div>
                         <div className="text-right">
-                            <div className="text-2xl font-bold text-red-700">
-                                € {totals.totaalInkoop.toFixed(2)}
+                            <div className="text-lg sm:text-2xl font-bold tabular-nums whitespace-nowrap text-red-700">
+                                {euro(totals.totaalInkoop)}
                             </div>
                             <div className="text-sm text-slate-600">
                                 {purchaseOrders.length} inkoop{purchaseOrders.length !== 1 ? "orders" : "order"}
@@ -919,7 +934,7 @@ export default function VerkoopScherm({ alleenWinkel }: { alleenWinkel: boolean 
                                             </div>
                                             <div className="text-right">
                                                 <div className="text-xl font-bold text-red-700">
-                                                    € {purchase.total_amount.toFixed(2)}
+                                                    {euro(purchase.total_amount)}
                                                 </div>
                                             </div>
                                         </div>
@@ -1082,7 +1097,7 @@ export default function VerkoopScherm({ alleenWinkel }: { alleenWinkel: boolean 
                         {alleenWinkel && (
                             <div className="bg-white/90 backdrop-blur-sm rounded-lg border border-gray-200 shadow-sm p-3 sm:p-4">
                                 <div className="text-xs sm:text-sm text-blue-600 mb-1">Omzet winkel</div>
-                                <div className="text-2xl font-bold text-slate-900">€ {totals.winkel.toFixed(2)}</div>
+                                <div className="text-2xl font-bold text-slate-900">{euro(totals.winkel)}</div>
                             </div>
                         )}
                         <div className="bg-white/90 backdrop-blur-sm rounded-lg border border-gray-200 shadow-sm p-3 sm:p-4">
@@ -1091,25 +1106,25 @@ export default function VerkoopScherm({ alleenWinkel }: { alleenWinkel: boolean 
                         </div>
                         <div className="bg-white/90 backdrop-blur-sm rounded-lg border border-gray-200 shadow-sm p-3 sm:p-4">
                             <div className="text-xs sm:text-sm text-slate-600 mb-1">Gemiddelde bon</div>
-                            <div className="text-2xl font-bold text-slate-900">€ {stats.gemiddeldeBon.toFixed(2)}</div>
+                            <div className="text-2xl font-bold text-slate-900">{euro(stats.gemiddeldeBon)}</div>
                         </div>
                         <div className="bg-white/90 backdrop-blur-sm rounded-lg border border-gray-200 shadow-sm p-3 sm:p-4">
                             <div className="text-xs sm:text-sm text-slate-600 mb-1">Hoogste bon</div>
-                            <div className="text-2xl font-bold text-green-600">€ {stats.hoogsteBon.toFixed(2)}</div>
+                            <div className="text-2xl font-bold text-green-600">{euro(stats.hoogsteBon)}</div>
                         </div>
                         <div className="bg-white/90 backdrop-blur-sm rounded-lg border border-gray-200 shadow-sm p-3 sm:p-4">
                             <div className="text-xs sm:text-sm text-slate-600 mb-1">Laagste bon</div>
-                            <div className="text-2xl font-bold text-slate-900">€ {stats.laagsteBon.toFixed(2)}</div>
+                            <div className="text-2xl font-bold text-slate-900">{euro(stats.laagsteBon)}</div>
                         </div>
                         {!alleenWinkel && (
                             <>
                                 <div className="bg-white/90 backdrop-blur-sm rounded-lg border border-gray-200 shadow-sm p-3 sm:p-4">
                                     <div className="text-xs sm:text-sm text-slate-600 mb-1">Gem. inkoop</div>
-                                    <div className="text-2xl font-bold text-red-600">€ {stats.gemiddeldeInkoop.toFixed(2)}</div>
+                                    <div className="text-2xl font-bold text-red-600">{euro(stats.gemiddeldeInkoop)}</div>
                                 </div>
                                 <div className="bg-white/90 backdrop-blur-sm rounded-lg border border-gray-200 shadow-sm p-3 sm:p-4">
                                     <div className="text-xs sm:text-sm text-slate-600 mb-1">Winstmarge</div>
-                                    <div className={`text-2xl font-bold ${winstColor}`}>{stats.winstMarge.toFixed(1)}%</div>
+                                    <div className={`text-2xl font-bold ${winstColor}`}>{stats.winstMarge.toLocaleString("nl-NL", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%</div>
                                 </div>
                             </>
                         )}
@@ -1117,53 +1132,53 @@ export default function VerkoopScherm({ alleenWinkel }: { alleenWinkel: boolean 
 
                     {/* Totalen overzicht */}
                     {!alleenWinkel && (
-                    <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3 sm:gap-4 mb-8">
-                        <div className="bg-white/90 backdrop-blur-sm rounded-xl border border-gray-200 shadow-sm p-4 sm:p-6">
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 mb-8">
+                        <div className="bg-white/90 backdrop-blur-sm rounded-xl border border-gray-200 shadow-sm p-3 sm:p-4">
                             <div className="text-sm font-medium text-blue-600 mb-1">Winkelverkopen</div>
-                            <div className="text-2xl font-bold text-slate-900">€ {totals.winkel.toFixed(2)}</div>
+                            <div className="text-lg sm:text-xl lg:text-2xl font-bold tabular-nums whitespace-nowrap text-slate-900">{euro(totals.winkel)}</div>
                             <div className="text-xs text-slate-500 mt-1">{dbCounts.winkelCount || receipts.winkel.length} transacties</div>
                         </div>
 
 
-                        <div className="bg-white/90 backdrop-blur-sm rounded-xl border border-gray-200 shadow-sm p-4 sm:p-6">
+                        <div className="bg-white/90 backdrop-blur-sm rounded-xl border border-gray-200 shadow-sm p-3 sm:p-4">
                             <div className="text-sm font-medium text-orange-600 mb-1">Bestellingen</div>
-                            <div className="text-2xl font-bold text-slate-900">€ {totals.bestelling.toFixed(2)}</div>
+                            <div className="text-lg sm:text-xl lg:text-2xl font-bold tabular-nums whitespace-nowrap text-slate-900">{euro(totals.bestelling)}</div>
                             <div className="text-xs text-slate-500 mt-1">{dbCounts.bestellingCount || receipts.bestelling.length} transacties</div>
                         </div>
 
-                        <div className="bg-white/90 backdrop-blur-sm rounded-xl border border-gray-200 shadow-sm p-4 sm:p-6">
+                        <div className="bg-white/90 backdrop-blur-sm rounded-xl border border-gray-200 shadow-sm p-3 sm:p-4">
                             <div className="text-sm font-medium text-green-600 mb-1">Bedrijfsverkopen</div>
-                            <div className="text-2xl font-bold text-slate-900">€ {totals.bedrijf.toFixed(2)}</div>
+                            <div className="text-lg sm:text-xl lg:text-2xl font-bold tabular-nums whitespace-nowrap text-slate-900">{euro(totals.bedrijf)}</div>
                             <div className="text-xs text-slate-500 mt-1">{dbCounts.bedrijfCount || receipts.bedrijf.length} transacties</div>
                         </div>
 
-                        <div className="bg-white/90 backdrop-blur-sm rounded-xl border border-red-200 shadow-sm p-4 sm:p-6">
+                        <div className="bg-white/90 backdrop-blur-sm rounded-xl border border-red-200 shadow-sm p-3 sm:p-4">
                             <div className="text-sm font-medium text-red-600 mb-1">Totaal inkoop</div>
-                            <div className="text-2xl font-bold text-red-700">€ {totals.totaalInkoop.toFixed(2)}</div>
+                            <div className="text-lg sm:text-xl lg:text-2xl font-bold tabular-nums whitespace-nowrap text-red-700">{euro(totals.totaalInkoop)}</div>
                             <div className="text-xs text-slate-500 mt-1">{dbCounts.inkoopCount || purchaseOrders.length} orders</div>
                         </div>
 
-                        <div className={`rounded-xl shadow-sm p-4 sm:p-6 bg-white/90 backdrop-blur-sm border ${totals.winst >= 0 ? 'border-green-200' : 'border-red-200'}`}>
+                        <div className={`rounded-xl shadow-sm p-3 sm:p-4 bg-white/90 backdrop-blur-sm border ${totals.winst >= 0 ? 'border-green-200' : 'border-red-200'}`}>
                             <div className="text-sm font-medium text-slate-600 mb-1">Bruto winst</div>
-                            <div className={`text-2xl font-bold ${totals.winst >= 0 ? 'text-green-700' : 'text-red-700'}`}>€ {totals.winst.toFixed(2)}</div>
+                            <div className={`text-lg sm:text-xl lg:text-2xl font-bold tabular-nums whitespace-nowrap ${totals.winst >= 0 ? 'text-green-700' : 'text-red-700'}`}>{euro(totals.winst)}</div>
                             <div className="text-xs text-slate-500 mt-1">Verkoop - Inkoop</div>
                         </div>
 
-                        <div className="bg-white/90 backdrop-blur-sm rounded-xl border border-amber-200 shadow-sm p-4 sm:p-6">
+                        <div className="bg-white/90 backdrop-blur-sm rounded-xl border border-amber-200 shadow-sm p-3 sm:p-4">
                             <div className="text-sm font-medium text-amber-600 mb-1">BTW (9%)</div>
-                            <div className="text-2xl font-bold text-amber-700">€ {btwAfTeDragen.toFixed(2)}</div>
+                            <div className="text-lg sm:text-xl lg:text-2xl font-bold tabular-nums whitespace-nowrap text-amber-700">{euro(btwAfTeDragen)}</div>
                             <div className="text-xs text-slate-500 mt-1">af te dragen (schatting)</div>
                         </div>
 
-                        <div className="bg-white/90 backdrop-blur-sm rounded-xl border border-purple-200 shadow-sm p-4 sm:p-6">
+                        <div className="bg-white/90 backdrop-blur-sm rounded-xl border border-purple-200 shadow-sm p-3 sm:p-4">
                             <div className="text-sm font-medium text-purple-600 mb-1">Vaste kosten</div>
-                            <div className="text-2xl font-bold text-purple-700">€ {vasteKostenVoorPeriode.toFixed(2)}</div>
+                            <div className="text-lg sm:text-xl lg:text-2xl font-bold tabular-nums whitespace-nowrap text-purple-700">{euro(vasteKostenVoorPeriode)}</div>
                             <div className="text-xs text-slate-500 mt-1">{dagenInPeriode} dag{dagenInPeriode !== 1 ? 'en' : ''}</div>
                         </div>
 
-                        <div className={`rounded-xl shadow-md p-4 sm:p-6 ${nettoWinst >= 0 ? 'bg-gradient-to-br from-green-500 to-emerald-600' : 'bg-gradient-to-br from-red-500 to-rose-600'}`}>
+                        <div className={`rounded-xl shadow-md p-3 sm:p-4 ${nettoWinst >= 0 ? 'bg-gradient-to-br from-green-500 to-emerald-600' : 'bg-gradient-to-br from-red-500 to-rose-600'}`}>
                             <div className="text-sm font-medium text-white/90 mb-1">Netto winst</div>
-                            <div className="text-2xl font-bold text-white">€ {nettoWinst.toFixed(2)}</div>
+                            <div className="text-lg sm:text-xl lg:text-2xl font-bold tabular-nums whitespace-nowrap text-white">{euro(nettoWinst)}</div>
                             <div className="text-xs text-white/80 mt-1">
                                 Bruto − BTW − Vaste kosten
                             </div>
@@ -1245,7 +1260,7 @@ export default function VerkoopScherm({ alleenWinkel }: { alleenWinkel: boolean 
                                                         <span className="ml-2 text-xs text-purple-600 bg-purple-50 px-2 py-0.5 rounded">variabel</span>
                                                     )}
                                                 </div>
-                                                <div className="font-semibold text-slate-900">€ {Number(k.bedrag).toFixed(2)}</div>
+                                                <div className="font-semibold text-slate-900">{euro(Number(k.bedrag))}</div>
                                             </div>
                                         ))}
                                 </div>
@@ -1253,7 +1268,7 @@ export default function VerkoopScherm({ alleenWinkel }: { alleenWinkel: boolean 
 
                             <div className="mt-4 pt-4 border-t border-gray-200 flex justify-between items-center">
                                 <div className="font-bold text-slate-900">Totaal deze periode</div>
-                                <div className="text-xl font-bold text-purple-700">€ {vasteKostenVoorPeriode.toFixed(2)}</div>
+                                <div className="text-xl font-bold text-purple-700">{euro(vasteKostenVoorPeriode)}</div>
                             </div>
                         </div>
                     </div>

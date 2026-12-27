@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { Foutmelding, Laden, Leeg, Tegel, dagLabel, euro, naarTekst, som, vanTekst } from "./onderdelen";
+import { Foutmelding, Laden, Leeg, Tegel, dagLabel, euro, getal, naarTekst, som, vanTekst } from "./onderdelen";
 import Drukte from "./Drukte";
 import Maanden from "./Maanden";
 import Stilliggend from "./Stilliggend";
@@ -113,7 +113,7 @@ export default function OverzichtPage() {
         <div className="space-y-4">
             <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">Overzicht</h1>
 
-            <div className="grid grid-cols-3 sm:grid-cols-6 border-b border-gray-200">
+            <div className="grid grid-cols-3 sm:grid-cols-6 rounded-t-xl border-b border-gray-200 bg-white/90">
                 {TABS.map((t) => (
                     <button
                         key={t.id}
@@ -288,76 +288,84 @@ function Betaalwijze({ rijen, perDag }: { rijen: BetaalRij[]; perDag: boolean })
     const bedrag = (lijst: BetaalRij[]) => som(lijst, (r) => r.bedrag);
 
     const onbekend = van(rijen, null);
+    const winkelOnbekend = onbekend.filter((r) => r.verkooptype === "WINKEL");
+    const zakelijkOnbekend = onbekend.filter((r) => r.verkooptype !== "WINKEL");
     // Zonder deze controle staat er € 0,00 pin en contant, alsof er niets is betaald.
     const nietsBekend = onbekend.length === rijen.length;
     const tegel = (wijze: "PIN" | "CONTANT") =>
         nietsBekend
             ? { bedrag: "–", sub: "nog niet bijgehouden" }
             : { bedrag: euro(bedrag(van(rijen, wijze))), sub: bonnen(van(rijen, wijze)) };
-    const buitenWinkel = rijen.filter((r) => r.verkooptype !== "WINKEL" && r.betaalwijze !== null);
+    const zakelijkBekend = rijen.filter((r) => r.verkooptype !== "WINKEL" && r.betaalwijze !== null);
     const dagen = [...new Set(rijen.map((r) => r.dag))].sort().reverse();
     const uitRapport = rijen.some((r) => r.uit_rapport);
     const onderNul = rijen.some((r) => r.uit_rapport && Number(r.bedrag) < 0);
 
+    const uitleg: string[] = [];
+    if (zakelijkOnbekend.length > 0 && winkelOnbekend.length > 0) {
+        uitleg.push(
+            `Overig is ${euro(bedrag(winkelOnbekend))} winkelverkoop en ${euro(bedrag(zakelijkOnbekend))} aan bestellingen en bedrijfsverkopen. Daarvan is niet vastgelegd of het pin of contant was.`
+        );
+    } else if (zakelijkOnbekend.length > 0) {
+        uitleg.push("Overig zijn bestellingen en bedrijfsverkopen. Daarvan is niet vastgelegd hoe ze zijn betaald.");
+    } else if (winkelOnbekend.length > 0) {
+        uitleg.push("Overig is winkelverkoop waarvan niet is vastgelegd of het pin of contant was.");
+    }
+    for (const [wijze, naam] of [["PIN", "pin"], ["CONTANT", "contant"]] as const) {
+        const deel = van(zakelijkBekend, wijze);
+        if (deel.length > 0) uitleg.push(`Bij ${naam} zit ${euro(bedrag(deel))} van bestellingen en bedrijfsverkopen.`);
+    }
+    if (uitRapport) {
+        uitleg.push(
+            "Van 25 augustus t/m 23 december 2026 komt pin uit het rapport van het pinapparaat. Contant is de rest van de winkelomzet."
+        );
+    }
+    if (onderNul) uitleg.push("Staat contant onder nul, dan is er die dag meer gepind dan er in de kassa is aangeslagen.");
+
     return (
         <div className="space-y-3">
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div className={`grid grid-cols-2 gap-3 ${onbekend.length > 0 ? "lg:grid-cols-4" : "sm:grid-cols-3"}`}>
                 <Tegel label="💳 Pin" {...tegel("PIN")} kleur="text-blue-600" />
-                <Tegel label="💵 Contant" {...tegel("CONTANT")} kleur="text-green-600" />
-                <div className="col-span-2 sm:col-span-1">
+                <Tegel label="💵 Contant" {...tegel("CONTANT")} kleur="text-green-700" />
+                {onbekend.length > 0 && <Tegel label="Overig" bedrag={euro(bedrag(onbekend))} sub={bonnen(onbekend)} />}
+                <div className={onbekend.length > 0 ? "" : "col-span-2 sm:col-span-1"}>
                     <Tegel label="Totaal" bedrag={euro(bedrag(rijen))} sub={bonnen(rijen)} />
                 </div>
             </div>
 
-            {buitenWinkel.length > 0 && (
-                <p className="text-sm text-slate-600">
-                    Hierin zit {euro(bedrag(van(buitenWinkel, "PIN")))} pin en {euro(bedrag(van(buitenWinkel, "CONTANT")))}{" "}
-                    contant van bestellingen en bedrijfsverkopen.
-                </p>
-            )}
-
-            {uitRapport && (
-                <p className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-slate-700">
-                    Tot en met 23 december 2026 komt pin uit het rapport van het pinapparaat. Contant is wat er dan van
-                    de winkelomzet overblijft.
-                    {onderNul && " Staat contant onder nul, dan is er die dag meer gepind dan er in de kassa is aangeslagen."}
-                </p>
-            )}
-
-            {onbekend.length > 0 && (
-                <p className="rounded-xl border border-orange-300 bg-orange-50 p-3 text-sm text-slate-700">
-                    Van {bonnen(onbekend)} ({euro(bedrag(onbekend))}) is niet vastgelegd of het pin of contant was. De
-                    kassa bewaart dit pas sinds 25 december 2026; bij elke nieuwe verkoop komt het hier vanzelf te staan.
-                </p>
+            {uitleg.length > 0 && (
+                <div className="space-y-1 rounded-xl border border-gray-200 bg-white/90 p-3 sm:px-4 text-sm text-slate-600">
+                    {uitleg.map((zin) => (
+                        <p key={zin}>{zin}</p>
+                    ))}
+                </div>
             )}
 
             {perDag && (
                 <div className="bg-white/90 rounded-xl border border-gray-200 shadow-sm overflow-x-auto">
-                    <table className="w-full text-sm sm:text-base">
-                        <thead className="bg-gray-50 text-slate-600 text-sm">
+                    <table className="w-full text-[13px] sm:text-base">
+                        <thead className="bg-gray-50 text-slate-600 sm:text-sm">
                             <tr>
-                                <th className="px-3 sm:px-4 py-2 text-left font-semibold">Dag</th>
-                                <th className="px-2 py-2 text-right font-semibold">Pin</th>
-                                <th className="px-2 py-2 text-right font-semibold">Contant</th>
-                                <th className="px-3 sm:px-4 py-2 text-right font-semibold">Totaal</th>
+                                <th className="pl-3 sm:pl-4 pr-1 py-2 text-left font-semibold">Dag</th>
+                                <th className="px-1 sm:px-2 py-2 text-right font-semibold">Pin</th>
+                                <th className="px-1 sm:px-2 py-2 text-right font-semibold">Contant</th>
+                                {onbekend.length > 0 && <th className="px-1 sm:px-2 py-2 text-right font-semibold">Overig</th>}
+                                <th className="pl-1 pr-3 sm:pr-4 py-2 text-right font-semibold">Totaal</th>
                             </tr>
                         </thead>
                         <tbody>
                             {dagen.map((dag) => {
                                 const vanDag = rijen.filter((r) => r.dag === dag);
-                                const heeftKeuze = vanDag.some((r) => r.betaalwijze !== null);
+                                const cel = (lijst: BetaalRij[]) => (lijst.length > 0 ? getal(bedrag(lijst)) : "–");
                                 return (
-                                    <tr key={dag} className="border-t border-gray-200 text-slate-900 tabular-nums">
-                                        <td className="px-3 sm:px-4 py-2.5 whitespace-nowrap">{dagLabel(dag)}</td>
-                                        <td className="px-2 py-2.5 text-right whitespace-nowrap">
-                                            {heeftKeuze ? euro(bedrag(van(vanDag, "PIN"))) : "–"}
-                                        </td>
-                                        <td className="px-2 py-2.5 text-right whitespace-nowrap">
-                                            {heeftKeuze ? euro(bedrag(van(vanDag, "CONTANT"))) : "–"}
-                                        </td>
-                                        <td className="px-3 sm:px-4 py-2.5 text-right font-semibold whitespace-nowrap">
-                                            {euro(bedrag(vanDag))}
-                                        </td>
+                                    <tr key={dag} className="border-t border-gray-200 text-slate-900 tabular-nums whitespace-nowrap">
+                                        <td className="pl-3 sm:pl-4 pr-1 py-2.5">{dagLabel(dag)}</td>
+                                        <td className="px-1 sm:px-2 py-2.5 text-right">{cel(van(vanDag, "PIN"))}</td>
+                                        <td className="px-1 sm:px-2 py-2.5 text-right">{cel(van(vanDag, "CONTANT"))}</td>
+                                        {onbekend.length > 0 && (
+                                            <td className="px-1 sm:px-2 py-2.5 text-right">{cel(van(vanDag, null))}</td>
+                                        )}
+                                        <td className="pl-1 pr-3 sm:pr-4 py-2.5 text-right font-semibold">{getal(bedrag(vanDag))}</td>
                                     </tr>
                                 );
                             })}
